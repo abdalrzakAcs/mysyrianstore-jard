@@ -1,0 +1,21 @@
+{
+  "name": "جرد متجري",
+  "short_name": "الجرد",
+  "description": "جرد المحل: عدّ القطع حسب الشركة، أكتر من شخص بنفس الوقت",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#059669",
+  "background_color": "#F4F5F7",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
