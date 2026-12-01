@@ -1,5 +1,5 @@
 /* جرد متجري — service worker. Bump APP_VERSION together with app.js on every deploy. */
-const APP_VERSION = '2026.10.09-2';
+const APP_VERSION = '2026.11.30-2';
 const CACHE = 'stocktake-' + APP_VERSION;
 const PRECACHE = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.svg'];
 

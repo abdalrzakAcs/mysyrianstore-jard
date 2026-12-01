@@ -3,7 +3,7 @@ const CFG = window.STOCKTAKE_CONFIG || { url: 'https://kkgeoydzjukohkooxddd.supa
 	 manager.js (screens 4–7) is injected lazily for #/m/... routes and talks to this file ONLY through window.ST. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.10.09-2';
+const APP_VERSION = '2026.11.30-2';
 const NOCO = 'بدون شركة', NOCAT = 'بدون قسم', NONAME = 'بدون اسم';
 
 // == pure helpers (exported for dev/test-client.mjs) ==
@@ -93,6 +93,10 @@ function makeOutbox(store, KEY) {
 		}
 	};
 }
+
+// V110 «كمية مفتوحة» (خضار/فواكه): المنتج بيضل بالقائمة بسطر «كمية مفتوحة — ما بتنعد»، بلا خانة، وبرّا العدّاد والفروقات.
+// stocktake_catalog بيبعت 'oq' = 1 (وبنقبل open_qty كمان)؛ قبل V110 المفتاح غايب = كل شي متل قبل.
+function isOpenItem(it) { return !!(it && (it.oq || it.open_qty)); }
 
 // Grouping: company sections by name (ar collation), «بدون شركة» LAST with category sub-groups; or by category.
 let coll = null;
@@ -817,6 +821,11 @@ function mountList(seq) {
 }
 
 // == screen 3: count sheet ==
+// V113: «xb» = الأكواد الإضافية للصنف (تغليف تاني لنفس المنتج) — المسح/البحث بيلاقيه بأي واحد منهن.
+// كتالوج قبل V113 ما فيه المفتاح ⇒ مصفوفة فاضية والبحث متل قبل حرفياً.
+function extraCodes(it) {
+	return Array.isArray(it && it.xb) ? it.xb.filter(c => typeof c === 'string' && c) : [];
+}
 let IDX = null;
 function indexCatalog() {
 	if (IDX && IDX.cat === CAT) return IDX;
@@ -825,7 +834,8 @@ function indexCatalog() {
 	const keyIdx = new Map(), hay = new Array(CAT.items.length);
 	CAT.items.forEach((it, i) => {
 		keyIdx.set(keyOf(it.p, it.v), i);
-		hay[i] = ' ' + norm([it.n, it.vn, it.s ? cn[it.s] : ''].join(' ')) + ' ' + (it.b || '');
+		const xb = extraCodes(it);
+		hay[i] = ' ' + norm([it.n, it.vn, it.s ? cn[it.s] : ''].join(' ')) + ' ' + (it.b || '') + (xb.length ? ' ' + xb.join(' ') : '');
 	});
 	IDX = { cat: CAT, keyIdx: keyIdx, hay: hay };
 	return IDX;
@@ -886,6 +896,12 @@ function mountSheet(id, seq) {
 	function rowHtml(i) {
 		const it = ITEMS[i], k = kI(i), c = cur(k), done = c && c.q != null;
 		S.sig[i] = sigOf(k, c);
+		if (isOpenItem(it)) {
+			return '<div class="r oq" id="r' + i + '">' +
+				(PREF.img ? (it.i ? '<img class="th" src="' + esc(imageUrl(it.i)) + '" loading="lazy" decoding="async" alt="">' : '<span class="th"></span>') : '') +
+				'<div class="nm"><div class="n"><b>' + esc(it.n || NONAME) + '</b>' + (it.vn ? ' <span class="vn">' + esc(it.vn) + '</span>' : '') + '</div><div class="mt"><span class="oqt">كمية مفتوحة — ما بتنعد</span>' +
+				(it.h ? '<span class="tg">مخفي</span>' : '') + '</div></div><div class="qv"><span class="oqb">∞</span></div><i class="si"></i></div>';
+		}
 		return '<div class="r' + (done ? ' dn' : '') + '" id="r' + i + '">' +
 			(PREF.img ? (it.i ? '<img class="th" src="' + esc(imageUrl(it.i)) + '" loading="lazy" decoding="async" alt="">' : '<span class="th"></span>') : '') +
 			'<div class="nm"><div class="n"><b>' + esc(it.n || NONAME) + '</b>' + (it.vn ? ' <span class="vn">' + esc(it.vn) + '</span>' : '') + '</div><div class="mt">' + metaHtml(i, c) +
@@ -899,6 +915,7 @@ function mountSheet(id, seq) {
 		n.textContent = txt;
 	}
 	function patchRow(i) {
+		if (isOpenItem(ITEMS[i])) return;   // V110: سطر «كمية مفتوحة» بلا خانة
 		const k = kI(i), c = cur(k), sig = sigOf(k, c);
 		if (S.sig[i] === sig) return;
 		S.sig[i] = sig;
@@ -944,7 +961,7 @@ function mountSheet(id, seq) {
 				g.rows.forEach(i => {
 					let ok = true;
 					for (let t = 0; t < toks.length && ok; t++) ok = hay[i].indexOf(toks[t]) >= 0;
-					if (ok && f !== 'all') { const c = cur(kI(i)), d = !!(c && c.q != null); ok = f === 'done' ? d : !d; }
+					if (ok && f !== 'all') { if (isOpenItem(ITEMS[i])) ok = false; else { const c = cur(kI(i)), d = !!(c && c.q != null); ok = f === 'done' ? d : !d; } }
 					if (!!S.vis[i] !== ok) { S.vis[i] = ok ? 1 : 0; const r = $id('r' + i); if (r) r.classList.toggle('x', !ok); }
 					if (ok) ga++;
 				});
@@ -968,12 +985,13 @@ function mountSheet(id, seq) {
 			let tot = 0, dn = 0;
 			const opts = ['<option value="">' + (PREF.sort === 'category' ? 'انتقل لقسم…' : 'انتقل لشركة…') + '</option>'];
 			S.secs.forEach((sec, si) => {
-				let d = 0;
-				sec.rows.forEach(i => { const c = cur(kI(i)); if (c && c.q != null) d++; });
-				tot += sec.rows.length; dn += d;
+				let d = 0, n = 0;
+				// V110: المفتوح ما بينعد ⇒ برّا «انعدّ N من M»
+				sec.rows.forEach(i => { if (isOpenItem(ITEMS[i])) return; n++; const c = cur(kI(i)); if (c && c.q != null) d++; });
+				tot += n; dn += d;
 				const el = $id('c' + si);
-				if (el) { el.textContent = d + '/' + sec.rows.length; el.classList.toggle('full', d === sec.rows.length); }
-				opts.push('<option value="' + si + '">' + esc(sec.title) + ' (' + d + '/' + sec.rows.length + ')</option>');
+				if (el) { el.textContent = d + '/' + n; el.classList.toggle('full', d === n); }
+				opts.push('<option value="' + si + '">' + esc(sec.title) + ' (' + d + '/' + n + ')</option>');
 			});
 			if (document.activeElement !== jump) { jump.innerHTML = opts.join(''); jumpDirty = false; } else jumpDirty = true;
 			const pct = tot ? Math.floor(100 * dn / tot) : 0;
@@ -1115,6 +1133,7 @@ function mountSheet(id, seq) {
 			const row = $id('r' + n);
 			if (!row) continue;
 			const inp = row.querySelector('.q');
+			if (!inp) continue;   // V110: «كمية مفتوحة» بلا خانة
 			try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
 			ensureVisible(row);
 			return;
@@ -1133,7 +1152,7 @@ function mountSheet(id, seq) {
 	async function commit(i, next) {
 		if (S.busy || S.re) return;
 		const row = $id('r' + i);
-		if (!row) return;
+		if (!row || !row.querySelector('.q')) return;
 		const inp = row.querySelector('.q'), c = cur(kI(i)), raw = inp.value, untouched = raw === S.focusVal;
 		if (S.status !== 'closed' && !untouched) {
 			const r = evalExpr(raw);
@@ -1158,9 +1177,11 @@ function mountSheet(id, seq) {
 		const it = ITEMS[i], k = kI(i), c = cur(k), comp = it.s ? companyName(it.s) : NOCO;
 		let html = (it.i ? '<img class="bs-img" data-a="zoom" alt="" loading="lazy" src="' + esc(imageUrl(it.i, 160)) + '">' : '') + '<h3 class="bs-t">' + esc(it.n || NONAME) + '</h3>' + (it.vn ? '<p class="bs-v">' + esc(it.vn) + '</p>' : '') + '<dl class="kv"><dt>الشركة</dt><dd>' + esc(comp) +
 			' <span class="chip ' + (it.sm ? 'chip-warn">محدد يدوياً' : 'chip-muted">تلقائي من الاسم') + '</span></dd><dt>القسم</dt><dd>' + esc(it.c || NOCAT) + '</dd>' +
-			(it.b ? '<dt>الباركود</dt><dd dir="ltr">' + esc(it.b) + '</dd>' : '') + (it.k ? '<dt>الكرتونة</dt><dd>' + it.k + ' قطعة</dd>' : '') +
-			(it.h ? '<dt>بالمتجر</dt><dd><span class="chip chip-warn">مخفي</span></dd>' : '') + '<dt>العدّ هلق</dt><dd>' +
-			(c && c.q != null ? '<b>' + fmtNum(c.q) + '</b> — ' + esc(c.by) + ' · ' + fmtDateTime(c.t) : 'لسا ما انعدّ') + '</dd></dl>';
+			(it.b ? '<dt>الباركود</dt><dd dir="ltr">' + esc(it.b) + '</dd>' : '') +
+			(extraCodes(it).length ? '<dt>أكواد إضافية</dt><dd dir="ltr">' + esc(extraCodes(it).join('، ')) + '</dd>' : '') + (it.k ? '<dt>الكرتونة</dt><dd>' + it.k + ' قطعة</dd>' : '') +
+			(it.h ? '<dt>بالمتجر</dt><dd><span class="chip chip-warn">مخفي</span></dd>' : '') +
+			(isOpenItem(it) ? '<dt>العدّ</dt><dd><span class="chip chip-muted">كمية مفتوحة — ما بتنعد</span></dd></dl>' : '<dt>العدّ هلق</dt><dd>' +
+			(c && c.q != null ? '<b>' + fmtNum(c.q) + '</b> — ' + esc(c.by) + ' · ' + fmtDateTime(c.t) : 'لسا ما انعدّ') + '</dd></dl>');
 		if (mgr) {
 			const sel = it.sm ? (it.s || 'none') : 'auto';
 			html += '<div class="field it-c"><label for="it-c">شركة المنتج (مع كل أنواعه)</label><select id="it-c"><option value="auto">تلقائي من الاسم</option><option value="none"' +

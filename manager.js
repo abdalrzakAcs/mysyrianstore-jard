@@ -121,7 +121,7 @@ const CSS = '.m-scr{max-width:1000px;margin:0 auto;padding:12px 0 40px}' +
 	'.m-check{display:flex;gap:8px;align-items:center;font-size:15px}.m-check input{width:20px;height:20px;margin:0}' +
 	'.m-foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center}' +
 	'.m-h3{font-size:14px;font-weight:700;margin-top:10px;color:#374151}.m-sheet>.btn{width:100%}' +
-	'.m-dta{min-width:540px}.m-apc{min-width:118px}.m-apb{white-space:nowrap}.m-apb.on{background:#ECFDF5;color:#047857;border-color:#A7F3D0}.m-t tr.m-apd td{background:#F9FAFB;color:#6B7280}' +
+	'.m-dta{min-width:540px}.m-apc{min-width:118px}.m-apb{white-space:nowrap}.m-apb.on{background:#ECFDF5;color:#047857;border-color:#A7F3D0}.m-t tr.m-apd td{background:#F9FAFB;color:#6B7280}.m-t tr.m-oq td{background:#F0FDFA}.m-oqt{color:#0F766E;font-weight:600;font-size:12.5px}' +
 	'.m-dtx{min-width:680px}.m-apx{min-width:156px;max-width:230px}.m-apx .m-apb{margin-top:4px}.m-arow{display:flex;gap:6px;align-items:center;margin-top:4px}' +
 	'.m-ain{flex:1 1 72px;width:72px;min-width:0;height:36px;border:1px solid #D1D5DB;border-radius:8px;padding:0 8px;font:inherit;font-size:15px;box-sizing:border-box;background:#fff;color:inherit}' +
 	'.m-ain:focus{outline:2px solid #059669;outline-offset:-1px}.m-why{font-size:11.5px;line-height:1.45;color:#92400E;white-space:normal}';
@@ -414,6 +414,8 @@ const Person = {
 //   x.cx = السياق بس إذا e = إدخال الصف نفسه (وإلا «حدّث الأرقام»)؛ x.rc = «مطلوب إعادة عدّ»
 //   (للمعدود: e = إدخال الصف؛ للي ما انعدّ أو انمسح عدّه: عنصر السيرفر بـ e = null).
 const LAG = 10 * 60000;   // عدّ وصل للسيرفر بعد أكتر من ١٠ د من كتابته (جهاز بلا نت) ⇒ لقطة النظام مو لحظة العدّ
+// V110 «كمية مفتوحة»: المنتج ما بينعد — برّا الفروقات والنقص والمجاميع (catalog 'oq'، وسياق «طبّق» 'oq' كمان)
+function isOpenQ(it, c0) { return !!((it && (it.oq || it.open_qty)) || (c0 && c0.oq)); }
 function buildDiff(cat, rows, sys, mode, ap, cx) {
 	const latest = {}, now = {}, cur = {}, groups = {}, order = [], seen = {}, byK = {}, t = { items: 0, counted: 0, todo: 0, diffN: 0, same: 0, neg: 0, negN: 0, pos: 0, posN: 0,
 		negM: 0, posM: 0, noPrice: 0, est: 0, apN: 0, apM: 0, rcN: 0 };
@@ -421,13 +423,21 @@ function buildDiff(cat, rows, sys, mode, ap, cx) {
 	rows.forEach((r) => { const k = key(r.p, r.v), o = latest[k]; if (!o || r.t > o.t || (r.t === o.t && r.id > o.id)) latest[k] = r; });
 	sys.forEach((a) => { if (a && a.length) { now[key(a[0], a[1])] = a[2]; cur[key(a[0], a[1])] = [num(a[3]), num(a[4])]; } });
 	function add(gk, gname, it, r, nq, i, k) {
-		const g = groups[gk] || (groups[gk] = { k: gk, name: gname, rows: [], counted: 0, sum: 0, money: 0, apN: 0 });
+		const g = groups[gk] || (groups[gk] = { k: gk, name: gname, rows: [], counted: 0, sum: 0, money: 0, apN: 0, n: 0 });
 		if (!g.rows.length) order.push(g);
 		const q = r && r.q != null ? Number(r.q) : null, sq = r && r.sq != null ? Number(r.sq) : null, label = it ? ST.itemLabel(it) : 'منتج مو موجود بالقائمة';
 		const c2 = cur[k] || [null, null];
 		const sc = r ? num(r.sc) : null, sp = r ? num(r.sp) : null, uc = sc != null ? sc : c2[0], up = sp != null ? sp : c2[1];
 		const d0 = q != null && sq != null ? round3(q - sq) : null, u = sale ? up : uc, estU = !!r && (sale ? sp == null : sc == null);
 		const a0 = (ap && ap[k]) || null, live = !!a0 && q != null && a0.eid === r.id, c0 = (cx && cx[k]) || null;
+		if (isOpenQ(it, c0)) {
+			// V110: سطر «كمية مفتوحة — ما بتنعد»: ولا فرق ولا تطبيق
+			g.rows.push(byK[k] = { i, k, p: it ? it.p : r.p, v: (it ? it.v : r.v) || null, rid: null, ap: null, apOld: null, cx: null, rc: false, oq: true,
+				label, pn: it ? String(it.n || it.vn || '') : label, vn: it && it.v ? String(it.vn || '') : '', c: (it && it.c) || '', b: (it && it.b) || '', h: !!(it && it.h),
+				q: null, sq: null, now: null, d: null, uc: null, up: null, u: null, est: false, mc: null, ms: null, m: null, by: '', t: null, e: '', lag: 0, cleared: false,
+				nm: ST.norm(label + ' ' + gname + ' ' + ((it && it.b) || '') + ' ' + ((it && Array.isArray(it.xb)) ? it.xb.join(' ') : '') + ' ' + ((it && it.c) || '')) });
+			return;
+		}
 		g.rows.push(byK[k] = { i, k, p: it ? it.p : r.p, v: (it ? it.v : r.v) || null, rid: r ? r.id : null, ap: live ? a0 : null, apOld: a0 && !live ? a0 : null,
 			cx: c0 && r && q != null && c0.e === r.id ? c0 : null, rc: !!(c0 && c0.rc && (q == null ? c0.e == null : !!r && c0.e === r.id)),
 			label, pn: it ? String(it.n || it.vn || '') : label, vn: it && it.v ? String(it.vn || '') : '', c: (it && it.c) || '', b: (it && it.b) || '', h: !!(it && it.h),
@@ -435,7 +445,7 @@ function buildDiff(cat, rows, sys, mode, ap, cx) {
 			mc: d0 != null && uc != null && uc > 0 ? Math.round(d0 * uc) : null, ms: d0 != null && up != null && up > 0 ? Math.round(d0 * up) : null,
 			m: d0 != null && u != null && u > 0 ? Math.round(d0 * u) : null, by: (r && r.by) || '', t: r ? r.t : null, e: (r && r.e) || '',
 			lag: r && q != null && r.r != null && r.t != null && r.r - r.t > LAG ? r.r - r.t : 0,
-			cleared: !!r && q == null, nm: ST.norm(label + ' ' + gname + ' ' + ((it && it.b) || '') + ' ' + ((it && it.c) || '')) });
+			cleared: !!r && q == null, nm: ST.norm(label + ' ' + gname + ' ' + ((it && it.b) || '') + ' ' + ((it && Array.isArray(it.xb)) ? it.xb.join(' ') : '') + ' ' + ((it && it.c) || '')) });
 	}
 	((cat && cat.items) || []).forEach((it, i) => { const k = key(it.p, it.v); seen[k] = 1; add(it.s || '', it.s ? ST.companyName(it.s) : NOCO, it, latest[k], now[k], i, k); });
 	Object.keys(latest).forEach((k) => { if (!seen[k]) add('~', 'خارج القائمة', null, latest[k], now[k], 1e9, k); });
@@ -445,7 +455,8 @@ function buildDiff(cat, rows, sys, mode, ap, cx) {
 	order.forEach((g) => {
 		g.rows.sort((x, y) => cmpAr(x.pn, y.pn) || x.i - y.i);
 		g.rows.forEach((x) => {
-			t.items++;
+			if (x.oq) { t.oqN = (t.oqN || 0) + 1; return; }   // V110: ما بينعد
+			t.items++; g.n++;
 			if (x.rc) t.rcN++;
 			if (x.q == null) { t.todo++; return; }
 			t.counted++; g.counted++;
@@ -504,6 +515,8 @@ const Diff = {
 		const fOf = () => ((ui.f === 'done' && !md.ap) || (ui.f === 'rc' && !md.cx) ? 'diff' : ui.f);
 		const pass = (x, qn) => {
 			const f = fOf(), dd = x.d != null && x.d !== 0;
+			// V110: «كمية مفتوحة» بيبين بـ«الكل» بس (مش ناقص عدّ ولا فرق)
+			if (x.oq && f !== 'all') return false;
 			return (f === 'diff' ? dd && !x.ap : f === 'done' ? !!x.ap : f === 'todo' ? x.q == null : f === 'rc' ? x.rc : true) && (!qn || x.nm.indexOf(qn) >= 0);
 		};
 		// خانة «مُطبَّق؟»: زر تبديل؛ المُطبَّق «✓ مُطبَّق» + «بتاريخ … بواسطة …»
@@ -551,9 +564,14 @@ const Diff = {
 				const rs = g.rows.filter((x) => pass(x, qn));
 				if (!rs.length) return;
 				shown += rs.length;
-				h += '<tr class="m-g"><td colspan="' + (ap ? 7 : 6) + '"><span class="m-gs"><b>' + esc(g.name) + '</b> <span class="m-sub">انعدّ ' + N(g.counted) + ' من ' + N(g.rows.length) +
+				h += '<tr class="m-g"><td colspan="' + (ap ? 7 : 6) + '"><span class="m-gs"><b>' + esc(g.name) + '</b> <span class="m-sub">انعدّ ' + N(g.counted) + ' من ' + N(g.n) +
 					(g.sum ? ' · الفرق ' + signed(g.sum) : '') + (g.money ? ' · ' + money(g.money) : '') + (g.apN ? ' · مُطبَّق ' + N(g.apN) : '') + '</span></span></td></tr>';
 				rs.forEach((x) => {
+					if (x.oq) {
+						h += '<tr class="m-oq"><td><div class="m-nm">' + esc(x.label) + (x.h ? ' ' + chip('مخفي', 'chip-muted') : '') + '</div></td><td class="num" colspan="5"><span class="m-oqt">كمية مفتوحة — ما بتنعد</span></td>' +
+							(ap ? '<td></td>' : '') + '</tr>';
+						return;
+					}
 					h += '<tr' + (x.ap ? ' class="m-apd"' : '') + '><td><div class="m-nm">' + esc(x.label) + (x.h ? ' ' + chip('مخفي', 'chip-muted') : '') + '</div><div class="m-sub">' +
 						(x.q != null ? esc(x.by) + (x.t != null ? ' · ' + esc(md.oneDay ? ST.fmtTime(x.t) : ST.fmtDateTime(x.t)) : '') : x.cleared ? 'انمسح العدّ' : 'لسا ما انعدّ') +
 						(x.lag ? ' · <span class="m-pos">انبعت بعد ' + esc(dur(x.lag / 60000)) + '</span>' : '') +
@@ -580,7 +598,7 @@ const Diff = {
 		}
 		function tilesHtml() {
 			const t = md.t, mm = ui.mode === 'sale' ? 'بسعر البيع' : 'بالتكلفة';
-			return tile('انعدّ', N(t.counted), 'من ' + N(t.items) + ' · ' + pct(t.counted, t.items) + '%') + tile('لسا ما انعدّ', N(t.todo), '') +
+			return tile('انعدّ', N(t.counted), 'من ' + N(t.items) + ' · ' + pct(t.counted, t.items) + '%' + (t.oqN ? ' · ' + N(t.oqN) + ' كمية مفتوحة ما بتنعد' : '')) + tile('لسا ما انعدّ', N(t.todo), '') +
 				tile('فيها فرق', N(t.diffN), N(t.same) + ' مطابق' + (md.ap ? ' · بدون المُطبَّق' : '')) +
 				(md.ap ? tile('مُطبَّق', N(t.apN), t.apN ? 'صافي ' + money(t.apM) + ' · برّا المجاميع' : 'لسا ما حدا علّم شي') : '') +
 				(md.cx ? tile('مطلوب إعادة عدّ', N(t.rcN), t.rcN ? 'عدّوهن من جديد قبل التطبيق' : 'ما في', t.rcN ? 'm-pos' : '') : '') +
@@ -763,6 +781,7 @@ const Diff = {
 					md.cx ? ['الفرق المقترح', 'تعديلات يدوية بعد العدّ', 'صافي التعديلات اليدوية', 'بضاعة جديدة بعد العدّ', 'مطلوب إعادة عدّ', 'تأخر الإرسال (د)', 'مجموع الدفعات', 'انطبّق عالمخزون'] : [])];
 			md.groups.forEach((g) => g.rows.forEach((x) => {
 				const a = x.ap || x.apOld, c = x.cx;
+				if (x.oq) return;   // V110: المفتوح ما بينعد — برّا ملف الفروقات
 				if (pass(x, qn)) rows.push([g.name, x.pn, x.vn, x.c, x.b, raw(x.q), raw(x.sq), raw(x.now), raw(x.d), raw(x.uc), raw(x.mc), raw(x.up), raw(x.ms), x.q != null ? x.by : '', x.q != null && x.t != null ? ST.fmtStamp(x.t) : '']
 					.concat(ap ? [x.ap ? 'نعم' : x.apOld ? 'على عدّ أقدم' : '', a ? raw(a.d) : '', a ? a.by || '' : '', a && a.at != null ? ST.fmtStamp(a.at) : ''] : [],
 						md.cx ? (c ? [raw(c.sg), raw(c.mc), raw(c.mn), raw(c.bn), c.rc ? 'نعم' : '', raw(c.lag_min), raw(c.bs), raw(c.ad)] : ['', '', '', '', x.rc ? 'نعم' : '', '', '', '']) : []));
